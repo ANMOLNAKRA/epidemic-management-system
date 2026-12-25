@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Edit patient · EpiShield{% endblock %}
+{% block content %}
+<section class="panel">
+<h1>Edit patient</h1>
+<form method="post" class="stack">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Name<input name="name" value="{{ patient.Name }}" maxlength="100" required></label>
+<label>Age<input type="number" name="age" value="{{ patient.Age }}" min="0" max="150" required></label>
+<label>Gender<select name="gender">{% for gender in genders %}<option {% if patient.Gender == gender %}selected{% endif %}>{{ gender }}</option>{% endfor %}</select></label>
+<label>Address<textarea name="address" maxlength="1000" required>{{ patient.Address }}</textarea></label>
+<label>Disease<select name="disease_id">{% for disease in diseases %}<option value="{{ disease.Disease_ID }}" {% if patient.Disease_ID == disease.Disease_ID %}selected{% endif %}>{{ disease.Disease_Name }}</option>{% endfor %}</select></label>
+<label>Status<select name="status">{% for status in statuses %}<option {% if patient.Status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
+<button type="submit">Save patient</button>
+</form>
+</section>
+{% endblock %}

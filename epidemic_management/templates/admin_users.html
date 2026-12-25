@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}Users · EpiShield{% endblock %}
+{% block content %}
+<h1>Users</h1>
+<section class="panel">
+<h2>Add account</h2>
+<form method="post" class="stack">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Name<input name="name" maxlength="100" required></label>
+<label>Email<input type="email" name="email" maxlength="100" required></label>
+<label>Role<select name="role">{% for role in roles %}<option>{{ role }}</option>{% endfor %}</select></label>
+<label>Initial password<input type="password" name="password" autocomplete="new-password" minlength="12" required></label>
+<button type="submit">Create account</button>
+</form>
+</section>
+<h2>Existing accounts</h2>
+<div class="table-responsive"><table>
+<thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Change access</th></tr></thead>
+<tbody>{% for account in accounts %}<tr>
+<td>{{ account.Name }}</td><td>{{ account.Email }}</td><td>{{ 'Active' if account.Is_Active else 'Disabled' }}</td>
+<td><form method="post" action="{{ url_for('admin.update_user', user_id=account.User_ID) }}" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Role<select name="role" aria-label="Role for {{ account.Name }}">{% for role in roles %}<option {% if account.Role == role %}selected{% endif %}>{{ role }}</option>{% endfor %}</select></label>
+<label>Status<select name="active" aria-label="Status for {{ account.Name }}"><option value="1" {% if account.Is_Active %}selected{% endif %}>Active</option><option value="0" {% if not account.Is_Active %}selected{% endif %}>Disabled</option></select></label>
+<button type="submit">Save</button>
+</form></td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

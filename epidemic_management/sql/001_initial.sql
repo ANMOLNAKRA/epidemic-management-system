@@ -52,5 +52,17 @@ CREATE TABLE Users (
     Role ENUM('Admin', 'Healthcare Worker', 'Analyst') NOT NULL,
     Name VARCHAR(100) NOT NULL,
     Email VARCHAR(100) NOT NULL UNIQUE,
-    Password VARCHAR(255) NOT NULL
+    Password VARCHAR(255) NOT NULL,
+    Is_Active BOOLEAN NOT NULL DEFAULT TRUE,
+    Auth_Version INT NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE Audit_Events (
+    Event_ID BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Actor_User_ID INT,
+    Action VARCHAR(64) NOT NULL,
+    Target_Type VARCHAR(32) NOT NULL,
+    Target_ID INT NOT NULL,
+    Occurred_At TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_audit_occurred (Occurred_At),
+    FOREIGN KEY (Actor_User_ID) REFERENCES Users(User_ID) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

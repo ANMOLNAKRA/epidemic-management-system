@@ -1,7 +1,7 @@
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 from .auth import ALL_ROLES, OPERATORS, roles_required
-from .database import cursor, execute, fetch_all, fetch_one
+from .database import audit, cursor, fetch_all, fetch_one
 from .inventory import lock_resource
 from .validation import date_field, integer, percentage, text_field
 
@@ -39,11 +39,13 @@ def add_outbreak():
             rate = percentage(form, "fatality_rate", "Fatality rate", default="0")
             if not fetch_one("SELECT Disease_ID FROM Diseases WHERE Disease_ID = %s", (disease_id,)):
                 raise ValueError("Select an existing disease.")
-            execute(
-                "INSERT INTO Outbreaks (Disease_ID, Location, Start_Date, End_Date, Number_of_Cases, Fatality_Rate) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (disease_id, location, start, end, cases, rate),
-            )
+            with cursor(transaction=True) as query:
+                query.execute(
+                    "INSERT INTO Outbreaks (Disease_ID, Location, Start_Date, End_Date, Number_of_Cases, Fatality_Rate) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    (disease_id, location, start, end, cases, rate),
+                )
+                audit(query, g.user["User_ID"], "outbreak.created", "outbreak", query.lastrowid)
         except ValueError as error:
             flash(str(error), "danger")
         else:
@@ -97,21 +99,26 @@ def view_outbreaks():
                     query.execute(
                         "UPDATE Outbreaks SET End_Date = %s WHERE Outbreak_ID = %s", (end, outbreak_id)
                     )
+                    action = "outbreak.end_date_updated"
                 elif "update_number_of_cases" in form:
                     cases = integer(form, "number_of_cases", "Number of cases", minimum=0)
                     query.execute(
                         "UPDATE Outbreaks SET Number_of_Cases = %s WHERE Outbreak_ID = %s",
                         (cases, outbreak_id),
                     )
+                    action = "outbreak.cases_updated"
                 elif "update_fatality_rate" in form:
                     rate = percentage(form, "fatality_rate", "Fatality rate")
                     query.execute(
                         "UPDATE Outbreaks SET Fatality_Rate = %s WHERE Outbreak_ID = %s", (rate, outbreak_id)
                     )
+                    action = "outbreak.fatality_updated"
                 elif "delete_outbreak" in form:
                     delete_outbreak(query, outbreak_id)
+                    action = "outbreak.deleted"
                 else:
                     abort(400)
+                audit(query, g.user["User_ID"], action, "outbreak", outbreak_id)
         except ValueError as error:
             flash(str(error), "danger")
         else:
@@ -133,10 +140,12 @@ def report_disease():
             name = text_field(request.form, "disease_name", "Disease name")
             symptoms = text_field(request.form, "symptoms", "Symptoms", maximum=4000)
             rate = percentage(request.form, "mortality_rate", "Mortality rate")
-            execute(
-                "INSERT INTO Diseases (Disease_Name, Symptoms, Mortality_Rate) VALUES (%s, %s, %s)",
-                (name, symptoms, rate),
-            )
+            with cursor(transaction=True) as query:
+                query.execute(
+                    "INSERT INTO Diseases (Disease_Name, Symptoms, Mortality_Rate) VALUES (%s, %s, %s)",
+                    (name, symptoms, rate),
+                )
+                audit(query, g.user["User_ID"], "disease.created", "disease", query.lastrowid)
         except ValueError as error:
             flash(str(error), "danger")
         else:

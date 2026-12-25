@@ -1,6 +1,6 @@
 # EpiShield
 
-EpiShield is a Flask dashboard for recording patients, reporting diseases and outbreaks, and assigning available supplies to outbreaks. It is a portfolio demonstration with synthetic data. Use a private development database for local work and a separate synthetic database for any public demo.
+EpiShield is an interactive Flask application for recording patients, reporting diseases and outbreaks, and assigning available supplies to outbreaks. It is a resume project with fictional records. Do not enter real patient information in the public deployment.
 
 ## Access and workflows
 
@@ -76,11 +76,15 @@ ON epidemic_management_dev.* TO 'epishield_dev'@'localhost';
 
 The user command prompts for email, name, role and password. Sign in with the email at `http://127.0.0.1:5000`. To seed examples, initialize a separate database with a name ending in `_demo`, point `.env` to it, and run `flask --app epidemic_management seed-demo` using the same interpreter. The seed command creates neither accounts nor default passwords.
 
+An Admin can create accounts and change or disable their roles at `/admin/users`. Each user can change their password at `/account/password`; this signs out all existing sessions for that account. Disabling or changing a role also revokes existing sessions. Admins can review change events at `/admin/activity`. Patient records can be edited from the patient list, which has server-side search, status filtering and pages of 50 records. Account passwords are stored as bcrypt hashes, never as plaintext.
+
 `DB_HOST`, `DB_PORT`, and `DB_NAME` select the MySQL instance and schema. `DB_SSL_CA` accepts a PEM certificate path and enables CA and hostname verification. `APP_ENV=production` requires the CA and database credentials and enables secure session cookies. Configure `TRUST_PROXY=1` only when every request arrives behind one trusted reverse proxy. `RATELIMIT_STORAGE_URI` selects the rate-limit backend. The default is process-local and resets on restart. The container runs one threaded worker. Configure shared rate-limit storage and install its driver before scaling workers or replicas.
 
 ### Schema changes
 
 `epidemic_management/sql/001_initial.sql` is the initial schema for empty databases. `init-db` refuses schemas that already contain tables. `Epidemic_management_sql.sql` is the legacy reference. Apply future changes as separate numbered SQL scripts against a disposable copy and verify backups before applying reviewed migrations. For an existing installation, check the actual schema version, sample totals and foreign keys. In particular, review stock totals, allocations and any legacy default accounts because the old code could reduce both available and total stock when creating an allocation. Existing records need an explicit reconciliation decision before integer and stock constraints are applied. MySQL DDL can implicitly commit, so verify each migration and prepare a restore procedure.
+
+For databases created from the earlier `001_initial.sql`, run `flask --app epidemic_management migrate-db` with a schema-management account **before** deploying the new application. It adds active status and session version fields to `Users` and creates `Audit_Events`. The command is safe to rerun after a partial failure and reports when the schema is current. `002_accounts_audit.sql` documents the same changes for manual review. Existing signed-in sessions will need to sign in again. Use a separate account with only data access for the running application.
 
 ## API
 
@@ -160,4 +164,4 @@ Verify the dashboard, `/healthz`, `/readyz`, an authenticated API request and an
 
 ## Security and limits
 
-The demo uses bcrypt, server-side role checks, CSRF protection, a Content Security Policy, parameterized SQL and sanitized error responses. Signed browser cookies expire after eight hours of inactivity. Changing a user's database role takes effect on their next protected request. The demo does not implement MFA, password recovery, an audit trail, or a centralized session revocation service. The current analytics report aggregate counts by disease and status and do not infer links between individual patients and outbreaks. Use synthetic records only in shared demos.
+The app uses bcrypt, server-side role checks, CSRF protection, a Content Security Policy, parameterized SQL and sanitized error responses. Signed browser cookies expire after eight hours of inactivity. Disabled accounts and changed passwords or roles invalidate prior sessions on their next request. Activity events record the actor, action, target identifier and time within each write transaction, without copying patient names or addresses. The app does not implement MFA, email-based password recovery, tamper-resistant audit storage, automated backup restoration, or a shared rate-limit service on Vercel. The current analytics report aggregate counts by disease and status and do not infer links between individual patients and outbreaks. Use fictional records only in shared deployments.

@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Activity · EpiShield{% endblock %}
+{% block content %}
+<h1>Activity</h1>
+<p>Changes to accounts and patient records. Patient names and addresses are not stored here.</p>
+<div class="table-responsive"><table>
+<thead><tr><th>When (UTC)</th><th>Who</th><th>Action</th><th>Record</th></tr></thead>
+<tbody>{% for event in events %}<tr><td>{{ event.Occurred_At }}</td><td>{{ event.Actor or 'System' }}</td><td>{{ event.Action }}</td><td>{{ event.Target_Type }} #{{ event.Target_ID }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if page > 1 %}<a href="{{ url_for('admin.activity', page=page-1) }}">Previous</a>{% endif %}
+{% if has_next %}<a href="{{ url_for('admin.activity', page=page+1) }}">Next</a>{% endif %}
+{% endblock %}

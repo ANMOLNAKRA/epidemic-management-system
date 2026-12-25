@@ -1,6 +1,7 @@
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from itertools import count
 from uuid import uuid4
 
 import bcrypt
@@ -12,6 +13,7 @@ from epidemic_management.database import execute, fetch_one
 
 PASSWORD = "synthetic test passphrase"
 TOKEN = re.compile(rb'name="csrf_token" value="([^"]+)"')
+LOGIN_ADDRESS = count(10)
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +53,9 @@ def app():
             assert result.exit_code == 0, result.exception
             result = app.test_cli_runner().invoke(args=["init-db"])
             assert result.exit_code == 1
+            result = app.test_cli_runner().invoke(args=["migrate-db"])
+            assert result.exit_code == 0
+            assert "already current" in result.output
             with app.app_context():
                 password_hash = bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(rounds=4)).decode()
                 for role, local in (
@@ -77,9 +82,12 @@ def token(response):
 
 
 def login(browser, account):
-    csrf_token = token(browser.get("/login"))
+    address = {"REMOTE_ADDR": f"192.0.2.{next(LOGIN_ADDRESS)}"}
+    csrf_token = token(browser.get("/login", environ_overrides=address))
     response = browser.post(
-        "/login", data={"email": f"{account}@example.invalid", "password": PASSWORD, "csrf_token": csrf_token}
+        "/login",
+        data={"email": f"{account}@example.invalid", "password": PASSWORD, "csrf_token": csrf_token},
+        environ_overrides=address,
     )
     assert response.status_code == 302
     return token(browser.get("/"))
@@ -155,6 +163,13 @@ def test_patient_lifecycle_and_escaping(app):
             "Patient_ID"
         ]
     form = {"csrf_token": csrf_token, "patient_id": patient_id}
+    assert browser.get("/patients?q=missing-patient").status_code == 200
+    assert b"No patients match these filters" in browser.get("/patients?q=missing-patient").data
+    edit_url = f"/patients/{patient_id}/edit"
+    assert browser.get(edit_url).status_code == 200
+    edit = {**record, "name": "Updated fictional patient", "age": "32"}
+    assert browser.post(edit_url, data=edit).status_code == 302
+    assert b"Updated fictional patient" in browser.get("/patients?q=Updated").data
     assert (
         browser.post("/view-patients", data={**form, "update_status": "1", "status": "Recovered"}).status_code
         == 302
@@ -166,6 +181,137 @@ def test_patient_lifecycle_and_escaping(app):
         )
     assert browser.post("/view-patients", data={**form, "delete_patient": "1"}).status_code == 302
     assert browser.post("/view-patients", data={**form, "delete_patient": "1"}).status_code == 404
+    with app.app_context():
+        assert (
+            fetch_one(
+                "SELECT COUNT(*) AS total FROM Audit_Events WHERE Target_Type = 'patient' AND Target_ID = %s",
+                (patient_id,),
+            )["total"]
+            == 4
+        )
+
+
+def test_account_management_and_session_revocation(app):
+    admin = app.test_client()
+    csrf_token = login(admin, "admin")
+    worker = app.test_client()
+    login(worker, "worker")
+    assert worker.get("/admin/users").status_code == 403
+    assert admin.get("/admin/users").status_code == 200
+    assert admin.post("/admin/users", data={"csrf_token": csrf_token}).status_code == 302
+    created = {
+        "csrf_token": csrf_token,
+        "name": "Fictional colleague",
+        "email": "colleague@example.invalid",
+        "role": "Analyst",
+        "password": "new synthetic password",
+    }
+    assert admin.post("/admin/users", data=created).status_code == 302
+    with app.app_context():
+        user_id = fetch_one("SELECT User_ID FROM Users WHERE Email = %s", (created["email"],))["User_ID"]
+    colleague = app.test_client()
+    login_token = token(colleague.get("/login"))
+    assert colleague.post("/login", data={**created, "csrf_token": login_token}).status_code == 302
+    assert colleague.get("/analysis").status_code == 200
+    assert (
+        admin.post(
+            f"/admin/users/{user_id}/update",
+            data={"csrf_token": csrf_token, "role": "Analyst", "active": "0"},
+        ).status_code
+        == 302
+    )
+    assert colleague.get("/analysis").location == "/login"
+    assert (
+        colleague.post("/login", data={**created, "csrf_token": token(colleague.get("/login"))}).status_code
+        == 401
+    )
+    assert admin.get("/admin/activity").status_code == 200
+    assert b"user.access_updated" in admin.get("/admin/activity").data
+    assert (
+        admin.post(
+            "/admin/users/1/update",
+            data={"csrf_token": csrf_token, "role": "Analyst", "active": "0"},
+        ).status_code
+        == 302
+    )
+    assert admin.get("/admin/users").status_code == 200
+
+
+def test_password_change_revokes_prior_session(app):
+    with app.app_context():
+        execute(
+            "INSERT INTO Users (Role, Name, Email, Password) VALUES (%s, %s, %s, %s)",
+            (
+                "Analyst",
+                "Password test",
+                "passwordtest@example.invalid",
+                bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(rounds=4)).decode(),
+            ),
+        )
+    browser = app.test_client()
+    csrf_token = login(browser, "passwordtest")
+    second = app.test_client()
+    login(second, "passwordtest")
+    assert (
+        browser.post(
+            "/account/password",
+            data={
+                "csrf_token": csrf_token,
+                "current_password": "incorrect",
+                "new_password": "another synthetic password",
+                "confirm_password": "another synthetic password",
+            },
+        ).status_code
+        == 400
+    )
+    assert (
+        browser.post(
+            "/account/password",
+            data={
+                "csrf_token": csrf_token,
+                "current_password": PASSWORD,
+                "new_password": "another synthetic password",
+                "confirm_password": "another synthetic password",
+            },
+        ).location
+        == "/login"
+    )
+    assert second.get("/analysis").location == "/login"
+
+
+def test_existing_schema_migration_preserves_accounts(app):
+    database = f"epishield_migration_test_{uuid4().hex}"
+    options = dict(
+        host=app.config["DB_HOST"],
+        port=app.config["DB_PORT"],
+        user=app.config["DB_USER"],
+        password=app.config["DB_PASSWORD"],
+        autocommit=True,
+    )
+    with mysql.connector.connect(**options) as server, server.cursor() as query:
+        query.execute(f"CREATE DATABASE `{database}`")
+        try:
+            query.execute(f"USE `{database}`")
+            query.execute(
+                "CREATE TABLE Users (User_ID INT PRIMARY KEY AUTO_INCREMENT, "
+                "Role VARCHAR(32) NOT NULL, Name VARCHAR(100) NOT NULL, "
+                "Email VARCHAR(100) NOT NULL UNIQUE, Password VARCHAR(255) NOT NULL) ENGINE=InnoDB"
+            )
+            query.execute(
+                "INSERT INTO Users (Role, Name, Email, Password) "
+                "VALUES ('Admin', 'Existing user', 'existing@example.invalid', 'existing-hash')"
+            )
+            migrated = create_app({**app.config, "DB_NAME": database})
+            first = migrated.test_cli_runner().invoke(args=["migrate-db"])
+            assert first.exit_code == 0, first.exception
+            again = migrated.test_cli_runner().invoke(args=["migrate-db"])
+            assert "already current" in again.output
+            with migrated.app_context():
+                account = fetch_one("SELECT Password, Is_Active, Auth_Version FROM Users WHERE User_ID = 1")
+                assert account == {"Password": "existing-hash", "Is_Active": 1, "Auth_Version": 1}
+                assert fetch_one("SELECT COUNT(*) AS total FROM Audit_Events")["total"] == 0
+        finally:
+            query.execute(f"DROP DATABASE `{database}`")
 
 
 def test_outbreak_and_resource_allocation(app):

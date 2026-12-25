@@ -18,7 +18,7 @@ from flask_wtf.csrf import generate_csrf
 from mysql.connector import IntegrityError
 
 from . import limiter
-from .database import execute, fetch_one
+from .database import audit, cursor, execute, fetch_one
 
 bp = Blueprint("auth", __name__)
 OPERATORS = ("Admin", "Healthcare Worker")
@@ -32,9 +32,12 @@ def roles_required(*roles):
         def wrapped(*args, **kwargs):
             user_id = session.get("user_id")
             if user_id and "user" not in g:
-                g.user = fetch_one("SELECT User_ID, Name, Role FROM Users WHERE User_ID = %s", (user_id,))
+                g.user = fetch_one(
+                    "SELECT User_ID, Name, Role, Is_Active, Auth_Version FROM Users WHERE User_ID = %s",
+                    (user_id,),
+                )
             user = g.get("user")
-            if user is None:
+            if user is None or not user["Is_Active"] or session.get("auth_version") != user["Auth_Version"]:
                 session.clear()
                 if request.path.startswith("/api/"):
                     abort(401)
@@ -66,15 +69,19 @@ def login():
     password = request.form.get("password", "").encode("utf-8")
     user = None
     if 0 < len(email) <= 100 and 0 < len(password) <= 72:
-        user = fetch_one("SELECT User_ID, Password FROM Users WHERE Email = %s", (email,))
+        user = fetch_one(
+            "SELECT User_ID, Password, Is_Active, Auth_Version FROM Users WHERE Email = %s",
+            (email,),
+        )
         try:
             matches = bcrypt.checkpw(password, user["Password"].encode("utf-8") if user else DUMMY_HASH)
         except ValueError:
             matches = False
-        if user and matches:
+        if user and user["Is_Active"] and matches:
             session.clear()
             session.permanent = True
             session["user_id"] = user["User_ID"]
+            session["auth_version"] = user["Auth_Version"]
             return redirect(url_for("auth.index"))
     return render_template("login.html", login_error="Invalid email or password."), 401
 
@@ -89,6 +96,32 @@ def logout():
 @roles_required(*ALL_ROLES)
 def api_session():
     return jsonify(data={"role": g.user["Role"], "csrf_token": generate_csrf()})
+
+
+@bp.route("/account/password", methods=["GET", "POST"])
+@roles_required(*ALL_ROLES)
+def change_password():
+    if request.method == "GET":
+        return render_template("change_password.html")
+    current = request.form.get("current_password", "").encode("utf-8")
+    replacement = request.form.get("new_password", "").encode("utf-8")
+    confirm = request.form.get("confirm_password", "").encode("utf-8")
+    if not 1 <= len(current) <= 72 or not 12 <= len(replacement) <= 72 or replacement != confirm:
+        return render_template(
+            "change_password.html", error="Use a matching password of 12 to 72 UTF-8 bytes."
+        ), 400
+    with cursor(transaction=True) as query:
+        query.execute("SELECT Password FROM Users WHERE User_ID = %s FOR UPDATE", (g.user["User_ID"],))
+        old_hash = query.fetchone()["Password"].encode("utf-8")
+        if not bcrypt.checkpw(current, old_hash):
+            return render_template("change_password.html", error="Current password is incorrect."), 400
+        query.execute(
+            "UPDATE Users SET Password = %s, Auth_Version = Auth_Version + 1 WHERE User_ID = %s",
+            (bcrypt.hashpw(replacement, bcrypt.gensalt()).decode("utf-8"), g.user["User_ID"]),
+        )
+        audit(query, g.user["User_ID"], "password.changed", "user", g.user["User_ID"])
+    session.clear()
+    return redirect(url_for("auth.login"))
 
 
 @bp.cli.command("create-user")

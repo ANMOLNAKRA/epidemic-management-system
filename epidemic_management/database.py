@@ -67,6 +67,14 @@ def execute(sql, params=()):
         return query.rowcount
 
 
+def audit(query, actor_id, action, target_type, target_id):
+    """Record a change in the same transaction as the change itself."""
+    query.execute(
+        "INSERT INTO Audit_Events (Actor_User_ID, Action, Target_Type, Target_ID) VALUES (%s, %s, %s, %s)",
+        (actor_id, action, target_type, target_id),
+    )
+
+
 def register_commands(app):
     @app.cli.command("init-db")
     def init_db():
@@ -87,6 +95,36 @@ def register_commands(app):
             while query.nextset():
                 pass
         click.echo("Initialized the MySQL schema.")
+
+    @app.cli.command("migrate-db")
+    def migrate_db():
+        """Upgrade the original schema without replacing its records."""
+        with cursor() as query:
+            query.execute("SHOW COLUMNS FROM Users LIKE 'Is_Active'")
+            active_column = query.fetchone() is not None
+            query.execute("SHOW COLUMNS FROM Users LIKE 'Auth_Version'")
+            version_column = query.fetchone() is not None
+            query.execute("SHOW TABLES LIKE 'Audit_Events'")
+            audit_table = query.fetchone() is not None
+            if active_column and version_column and audit_table:
+                click.echo("Schema is already current.")
+                return
+            if not active_column:
+                query.execute("ALTER TABLE Users ADD COLUMN Is_Active BOOLEAN NOT NULL DEFAULT TRUE")
+            if not version_column:
+                query.execute("ALTER TABLE Users ADD COLUMN Auth_Version INT NOT NULL DEFAULT 1")
+            if not audit_table:
+                query.execute(
+                    "CREATE TABLE Audit_Events ("
+                    "Event_ID BIGINT PRIMARY KEY AUTO_INCREMENT, "
+                    "Actor_User_ID INT, Action VARCHAR(64) NOT NULL, "
+                    "Target_Type VARCHAR(32) NOT NULL, Target_ID INT NOT NULL, "
+                    "Occurred_At TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+                    "INDEX idx_audit_occurred (Occurred_At), "
+                    "FOREIGN KEY (Actor_User_ID) REFERENCES Users(User_ID) ON DELETE SET NULL"
+                    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+                )
+        click.echo("Applied account and audit migration.")
 
     @app.cli.command("seed-demo")
     @click.confirmation_option(prompt="Populate the configured demo database with synthetic records?")

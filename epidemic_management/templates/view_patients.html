@@ -2,13 +2,18 @@
 {% block title %}Patients · EpiShield{% endblock %}
 {% block content %}
 <div class="page-title"><h1>Patients</h1><a class="button" href="{{ url_for('patients.add_patient') }}">Add patient</a></div>
+<form method="get" class="inline patient-filters">
+<label>Search<input type="search" name="q" value="{{ q }}" placeholder="Name, address, or disease"></label>
+<label>Status<select name="status"><option value="">All</option>{% for status in statuses %}<option {% if status_filter == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
+<button type="submit">Search</button>
+</form>
 {% if patients %}
-<label class="search">Search patients<input type="search" data-filter="patients" placeholder="Name, disease, or status"></label>
 <div class="table-responsive"><table id="patients">
 <thead><tr><th>Name</th><th>Age</th><th>Gender</th><th>Address</th><th>Disease</th><th>Status</th><th>Actions</th></tr></thead>
 <tbody>{% for p in patients %}
 <tr><td>{{ p.Name }}</td><td>{{ p.Age }}</td><td>{{ p.Gender }}</td><td>{{ p.Address }}</td><td>{{ p.Disease_Name }}</td><td><span class="badge">{{ p.Status }}</span></td>
 <td><div class="row-actions">
+<a href="{{ url_for('patients.edit_patient', patient_id=p.Patient_ID) }}">Edit</a>
 <form method="post" class="inline">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="patient_id" value="{{ p.Patient_ID }}">
 <select name="status" aria-label="Status for {{ p.Name }}">{% for status in ('Infected', 'Recovered', 'Deceased') %}<option {% if p.Status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select>
@@ -19,6 +24,8 @@
 <button class="danger-button" name="delete_patient" type="submit">Delete</button>
 </form>
 </div></td></tr>{% endfor %}</tbody>
-</table></div><p id="patients-empty" class="empty" hidden>No matching patients.</p>
-{% else %}<p class="empty">No patient records yet.</p>{% endif %}
+</table></div>
+{% if page > 1 %}<a href="{{ url_for('patients.view_patients', q=q, status=status_filter, page=page-1) }}">Previous</a>{% endif %}
+{% if has_next %}<a href="{{ url_for('patients.view_patients', q=q, status=status_filter, page=page+1) }}">Next</a>{% endif %}
+{% else %}<p class="empty">No patients match these filters.</p>{% endif %}
 {% endblock %}

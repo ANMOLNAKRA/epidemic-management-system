@@ -49,13 +49,13 @@ def create_app(test_config=None):
     if app.config["TRUST_PROXY"]:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
-    from . import analytics, auth, inventory, outbreaks, patients
+    from . import admin, analytics, auth, inventory, outbreaks, patients
 
     csrf.init_app(app)
     limiter.init_app(app)
     app.teardown_appcontext(close_db)
     register_commands(app)
-    for module in (auth, patients, inventory, outbreaks, analytics):
+    for module in (auth, admin, patients, inventory, outbreaks, analytics):
         app.register_blueprint(module.bp)
 
     @app.get("/healthz")

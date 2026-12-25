@@ -18,6 +18,8 @@
     <a href="{{ url_for('inventory.view_resources') }}">Resources</a>
     <a href="{{ url_for('inventory.resource_allocation') }}">Allocations</a>
     {% if session.role in ('Admin', 'Analyst') %}<a href="{{ url_for('analytics.analysis') }}">Analysis</a>{% endif %}
+    {% if session.role == 'Admin' %}<a href="{{ url_for('admin.users') }}">Users</a><a href="{{ url_for('admin.activity') }}">Activity</a>{% endif %}
+    <a href="{{ url_for('auth.change_password') }}">Password</a>
   </nav>
   <form method="post" action="{{ url_for('auth.logout') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -31,6 +33,6 @@
   {% endfor %}
   {% block content %}{% endblock %}
 </main>
-<footer>EpiShield · Portfolio demonstration</footer>
+<footer>EpiShield · Interactive portfolio project · Fictional data only</footer>
 </body>
 </html>

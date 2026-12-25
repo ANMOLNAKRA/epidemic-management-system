@@ -1,7 +1,7 @@
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 from .auth import ALL_ROLES, OPERATORS, roles_required
-from .database import cursor, execute, fetch_all, fetch_one
+from .database import audit, cursor, fetch_all, fetch_one
 from .validation import integer, text_field
 
 bp = Blueprint("inventory", __name__)
@@ -21,10 +21,12 @@ def add_resource():
             )
             if allocated and g.user["Role"] != "Admin":
                 abort(403)
-            execute(
-                "INSERT INTO Resources (Type, Location, Quantity, Allocated) VALUES (%s, %s, %s, %s)",
-                (kind, location, quantity, allocated),
-            )
+            with cursor(transaction=True) as query:
+                query.execute(
+                    "INSERT INTO Resources (Type, Location, Quantity, Allocated) VALUES (%s, %s, %s, %s)",
+                    (kind, location, quantity, allocated),
+                )
+                audit(query, g.user["User_ID"], "resource.created", "resource", query.lastrowid)
         except ValueError as error:
             flash(str(error), "danger")
         else:
@@ -59,6 +61,7 @@ def allocate_stock(resource_id, outbreak_id, amount):
         query.execute(
             "UPDATE Resources SET Allocated = Allocated + %s WHERE Resource_ID = %s", (amount, resource_id)
         )
+        audit(query, g.user["User_ID"], "allocation.created", "allocation", allocation_id)
     return allocation_id
 
 
@@ -130,6 +133,7 @@ def view_resources():
                     query.execute(
                         "UPDATE Resources SET Quantity = %s WHERE Resource_ID = %s", (quantity, resource_id)
                     )
+                    action = "resource.quantity_updated"
                 elif "update_allocated" in form:
                     query.execute(
                         "SELECT COALESCE(SUM(Quantity_Allocated), 0) AS linked "
@@ -150,10 +154,13 @@ def view_resources():
                         "UPDATE Resources SET Allocated = %s WHERE Resource_ID = %s",
                         (reserved + linked, resource_id),
                     )
+                    action = "resource.reserve_updated"
                 elif "delete_resource" in form:
                     query.execute("DELETE FROM Resources WHERE Resource_ID = %s", (resource_id,))
+                    action = "resource.deleted"
                 else:
                     abort(400)
+                audit(query, g.user["User_ID"], action, "resource", resource_id)
         except ValueError as error:
             flash(str(error), "danger")
         else:
