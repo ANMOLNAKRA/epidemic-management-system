@@ -130,7 +130,7 @@ GitHub Actions starts its own MySQL service, runs Ruff and Pytest, and builds th
 
 Use a free, **MySQL-compatible** TiDB Cloud Starter instance with an empty `epishield_demo` database. Set up the cloud demo with synthetic records only. Initialize and seed from a trusted terminal before publishing. Vercel runs `wsgi.py` as a Python function and loads the same Flask app used on Windows. [Vercel Flask guide](https://vercel.com/docs/frameworks/backend/flask), [TiDB public TLS endpoint](https://docs.pingcap.com/tidbcloud/connect-via-standard-connection-serverless/)
 
-Use the Flask `init-db`, `seed-demo`, and `auth create-user` commands above with `DB_SSL_CA=certifi` and the TLS hostname and port from TiDB. Configure the bootstrap account privately and use an application account with only data access for Vercel. Verify that the hosted TiDB instance enforces foreign keys, check constraints and allocation transactions before using it for a public demonstration.
+On a dedicated TiDB demo instance, an administrator should check `SELECT @@GLOBAL.tidb_enable_check_constraint;` and run `SET GLOBAL tidb_enable_check_constraint = ON;` if it is disabled. Then use the Flask `init-db`, `seed-demo`, and `auth create-user` commands above with `DB_SSL_CA=certifi` and the TLS hostname and port from TiDB. Configure the bootstrap account privately and use an application account with only data access for Vercel. Verify that the hosted instance enforces foreign keys, check constraints and allocation transactions before using it for a public demonstration. [TiDB check constraints](https://docs.pingcap.com/tidb/stable/constraints/#check)
 
 Configure the Vercel project to deploy the `upgrade/portfolio` branch, with these Production environment variables:
 

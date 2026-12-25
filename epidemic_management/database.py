@@ -75,6 +75,13 @@ def register_commands(app):
             query.execute("SHOW TABLES")
             if query.fetchone() is not None:
                 raise click.ClickException("Select an empty database before initializing the schema.")
+            query.execute("SELECT VERSION() AS server_version")
+            if "tidb" in query.fetchone()["server_version"].lower():
+                query.execute("SELECT @@GLOBAL.tidb_enable_check_constraint AS enabled")
+                if not query.fetchone()["enabled"]:
+                    raise click.ClickException(
+                        "Enable TiDB CHECK constraints before initializing the demo schema."
+                    )
             sql_path = Path(__file__).with_name("sql") / "001_initial.sql"
             query.execute(sql_path.read_text(encoding="utf-8"))
             while query.nextset():

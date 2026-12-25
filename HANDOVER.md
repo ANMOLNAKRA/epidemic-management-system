@@ -31,6 +31,10 @@ The source SQL and the images remain available in the repository. The package fa
 - The isolated Docker Compose stack passed schema initialization, synthetic seeding, account creation, sign-in, readiness, and the stock summary API.
 - GitHub Actions results, managed MySQL connectivity, and a live deployment URL require an approved remote repository and cloud deployment. Native browser access was unavailable for visual verification in this session.
 
+## Vercel and REST API update
+
+The upgrade branch adds `wsgi.py`, `.python-version`, `.vercelignore`, and `vercel.json`. The allocation API uses the same database transaction as the dashboard. The schema uses table-level `CHECK` constraints that were tested on both MySQL 8.0 and TiDB 8.5.4. The GitHub repository's original license and history are included on the upgrade branch.
+
 ## Interview practice
 
 **Why use an app factory and Blueprints?** The factory configures a new app instance for the current environment. Blueprints group routes by domain, so the application can keep a single deployable service and still isolate changes to authentication, inventory, or patient management.
