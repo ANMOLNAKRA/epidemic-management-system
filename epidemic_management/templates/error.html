@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }} · EpiShield{% endblock %}
+{% block content %}
+<div class="panel">
+    <h1>{{ title }}</h1>
+    <p>Request status {{ status }}.</p>
+    <a class="button" href="{{ url_for('auth.index') }}">Back to dashboard</a>
+</div>
+{% endblock %}

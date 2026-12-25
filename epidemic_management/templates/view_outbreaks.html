@@ -1,0 +1,31 @@
+﻿{% extends 'base.html' %}
+{% block title %}Outbreaks · EpiShield{% endblock %}
+{% block content %}
+<div class="page-title"><h1>Outbreaks</h1>{% if session.role != 'Analyst' %}<a class="button" href="{{ url_for('outbreaks.add_outbreak') }}">Add outbreak</a>{% endif %}</div>
+{% if outbreaks %}
+<label class="search">Search outbreaks<input type="search" data-filter="outbreaks" placeholder="Location or disease"></label>
+<div class="table-responsive"><table id="outbreaks">
+<thead><tr><th>Disease</th><th>Location</th><th>Start</th><th>End</th><th>Cases</th><th>Fatality rate</th>{% if session.role != 'Analyst' %}<th>Actions</th>{% endif %}</tr></thead>
+<tbody>{% for o in outbreaks %}
+<tr><td>{{ o.Disease_Name }}</td><td>{{ o.Location }}</td><td>{{ o.Start_Date }}</td><td>{{ o.End_Date or 'Ongoing' }}</td><td>{{ o.Number_of_Cases }}</td><td>{{ o.Fatality_Rate }}%</td>
+{% if session.role != 'Analyst' %}
+<td><div class="row-actions">
+{% for field, label, kind, value, settings in [
+('end_date', 'End date', 'date', o.End_Date or '', {'min': o.Start_Date}),
+('number_of_cases', 'Cases', 'number', o.Number_of_Cases, {'min': 0, 'required': ''}),
+('fatality_rate', 'Fatality rate', 'number', o.Fatality_Rate, {'min': 0, 'max': 100, 'step': '0.01', 'required': ''})
+] %}
+<form method="post" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="outbreak_id" value="{{ o.Outbreak_ID }}">
+<label>{{ label }}<input name="{{ field }}" type="{{ kind }}" value="{{ value }}"{% for key, setting in settings.items() %} {{ key }}="{{ setting }}"{% endfor %}></label>
+<button name="update_{{ field }}" type="submit">Save</button>
+</form>
+{% endfor %}
+<form method="post" data-confirm="Delete this outbreak and release its allocated stock?">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="outbreak_id" value="{{ o.Outbreak_ID }}">
+<button name="delete_outbreak" class="danger-button" type="submit">Delete</button>
+</form>
+</div></td>{% endif %}</tr>{% endfor %}</tbody>
+</table></div><p id="outbreaks-empty" class="empty" hidden>No matching outbreaks.</p>
+{% else %}<p class="empty">No outbreaks have been recorded.</p>{% endif %}
+{% endblock %}

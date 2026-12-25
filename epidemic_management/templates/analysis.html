@@ -1,0 +1,28 @@
+﻿{% extends 'base.html' %}
+{% block title %}Analysis · EpiShield{% endblock %}
+{% macro table(title, headings, rows) %}
+<section class="panel"><h2>{{ title }}</h2>
+{% if rows %}<div class="table-responsive"><table><thead><tr>{% for heading in headings %}<th>{{ heading }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in rows %}<tr>{% for value in row.values() %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No records yet.</p>{% endif %}
+</section>
+{% endmacro %}
+{% block content %}
+<h1>Analysis</h1>
+<dl class="tile-grid">
+{% for key, value in stock.items() %}<div class="tile"><dt>{{ key|capitalize }} resource units</dt><dd>{{ value }}</dd></div>{% endfor %}
+</dl>
+{{ table('Outbreaks by disease', ['Disease', 'Outbreaks', 'Cases'], outbreaks) }}
+{% if outbreaks and outbreaks[0].cases > 0 %}
+<section class="panel"><h2>Reported cases by disease</h2>
+  {% for outbreak in outbreaks %}
+    <div class="case-bar"><span>{{ outbreak.disease }}</span>
+      <meter min="0" max="{{ outbreaks[0].cases }}" value="{{ outbreak.cases }}" aria-label="Cases for {{ outbreak.disease }}"></meter>
+      <strong>{{ outbreak.cases }}</strong>
+    </div>
+  {% endfor %}
+</section>
+{% endif %}
+{{ table('Patients by disease and status', ['Disease', 'Status', 'Patients'], patients) }}
+{{ table('Outbreak resource allocations', ['Resource', 'Location', 'Units'], allocations) }}
+{% endblock %}

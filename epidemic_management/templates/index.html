@@ -1,0 +1,21 @@
+﻿{% extends 'base.html' %}
+{% block title %}Dashboard · EpiShield{% endblock %}
+{% block content %}
+<section class="hero">
+  <div><p class="eyebrow">{{ role }}</p><h1>Welcome, {{ username }}</h1><p>Manage the outbreak response from one dashboard.</p></div>
+</section>
+<div class="tile-grid">
+  {% if role != 'Analyst' %}
+  <a class="tile" href="{{ url_for('patients.view_patients') }}"><h2>Patients</h2><p>Review records and update patient status.</p></a>
+  {% endif %}
+  <a class="tile" href="{{ url_for('outbreaks.view_outbreaks') }}"><h2>Outbreaks</h2><p>Review cases, dates, and locations.</p></a>
+  <a class="tile" href="{{ url_for('inventory.view_resources') }}"><h2>Resources</h2><p>Check stock and availability.</p></a>
+  <a class="tile" href="{{ url_for('inventory.resource_allocation') }}"><h2>Allocations</h2><p>Review supplies assigned to outbreaks.</p></a>
+  {% if role in ('Admin', 'Analyst') %}
+  <a class="tile" href="{{ url_for('analytics.analysis') }}"><h2>Analysis</h2><p>Review aggregate patient, outbreak, and resource data.</p></a>
+  {% endif %}
+  {% if role != 'Analyst' %}
+  <a class="tile" href="{{ url_for('outbreaks.report_disease') }}"><h2>Report a disease</h2><p>Add a disease to the reference list.</p></a>
+  {% endif %}
+</div>
+{% endblock %}

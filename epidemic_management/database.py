@@ -1,0 +1,96 @@
+from contextlib import contextmanager
+from pathlib import Path
+
+import click
+import mysql.connector
+from flask import current_app, g
+
+
+def get_db():
+    if "db" not in g:
+        config = current_app.config
+        ca = config["DB_SSL_CA"]
+        options = {"ssl_ca": ca, "ssl_verify_cert": True, "ssl_verify_identity": True} if ca else {}
+        g.db = mysql.connector.connect(
+            host=config["DB_HOST"],
+            port=config["DB_PORT"],
+            database=config["DB_NAME"],
+            user=config["DB_USER"],
+            password=config["DB_PASSWORD"],
+            connection_timeout=5,
+            autocommit=True,
+            **options,
+        )
+    return g.db
+
+
+def close_db(error=None):
+    connection = g.pop("db", None)
+    if connection is not None:
+        connection.close()
+
+
+@contextmanager
+def cursor(*, transaction=False):
+    connection = get_db()
+    if transaction:
+        connection.start_transaction()
+    try:
+        with connection.cursor(buffered=True, dictionary=True) as query:
+            yield query
+        if transaction:
+            connection.commit()
+    except Exception:
+        if transaction:
+            connection.rollback()
+        raise
+
+
+def fetch_all(sql, params=()):
+    with cursor() as query:
+        query.execute(sql, params)
+        return query.fetchall()
+
+
+def fetch_one(sql, params=()):
+    with cursor() as query:
+        query.execute(sql, params)
+        return query.fetchone()
+
+
+def execute(sql, params=()):
+    with cursor() as query:
+        query.execute(sql, params)
+        return query.rowcount
+
+
+def register_commands(app):
+    @app.cli.command("init-db")
+    def init_db():
+        """Initialize an explicitly configured, empty MySQL database."""
+        with cursor() as query:
+            query.execute("SHOW TABLES")
+            if query.fetchone() is not None:
+                raise click.ClickException("Select an empty database before initializing the schema.")
+            sql_path = Path(__file__).with_name("sql") / "001_initial.sql"
+            query.execute(sql_path.read_text(encoding="utf-8"))
+            while query.nextset():
+                pass
+        click.echo("Initialized the MySQL schema.")
+
+    @app.cli.command("seed-demo")
+    @click.confirmation_option(prompt="Populate the configured demo database with synthetic records?")
+    def seed_demo():
+        """Populate an initialized, empty demo database without creating accounts."""
+        if not current_app.config["DB_NAME"].endswith("_demo"):
+            raise click.ClickException("Configure a database whose name ends with _demo.")
+        sql_path = Path(__file__).with_name("sql") / "demo.sql"
+        with cursor(transaction=True) as query:
+            for name in ("Diseases", "Patients", "Outbreaks", "Resources", "Resource_Allocation"):
+                query.execute(f"SELECT 1 FROM {name} LIMIT 1")
+                if query.fetchone():
+                    raise click.ClickException("Demo tables must be empty before seeding.")
+            query.execute(sql_path.read_text(encoding="utf-8"))
+            while query.nextset():
+                pass
+        click.echo("Created synthetic demonstration records.")

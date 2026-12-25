@@ -1,0 +1,36 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}EpiShield{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+  <script src="{{ url_for('static', filename='js/tables.js') }}" defer></script>
+</head>
+<body>
+<a href="#main" class="skip-link">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="{{ url_for('auth.index') }}"><span aria-hidden="true">✚</span> EpiShield</a>
+  {% if session.get('user_id') and session.get('role') %}
+  <nav aria-label="Main navigation">
+    <a href="{{ url_for('auth.index') }}">Dashboard</a>
+    {% if session.role != 'Analyst' %}<a href="{{ url_for('patients.view_patients') }}">Patients</a>{% endif %}
+    <a href="{{ url_for('outbreaks.view_outbreaks') }}">Outbreaks</a>
+    <a href="{{ url_for('inventory.view_resources') }}">Resources</a>
+    <a href="{{ url_for('inventory.resource_allocation') }}">Allocations</a>
+    {% if session.role in ('Admin', 'Analyst') %}<a href="{{ url_for('analytics.analysis') }}">Analysis</a>{% endif %}
+  </nav>
+  <form method="post" action="{{ url_for('auth.logout') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="secondary" type="submit">Sign out</button>
+  </form>
+  {% endif %}
+</header>
+<main id="main">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p role="status" class="notice {{ category }}">{{ message }}</p>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer>EpiShield · Portfolio demonstration</footer>
+</body>
+</html>

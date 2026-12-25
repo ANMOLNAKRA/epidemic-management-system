@@ -1,0 +1,99 @@
+from functools import wraps
+
+import bcrypt
+import click
+from flask import Blueprint, abort, current_app, g, redirect, render_template, request, session, url_for
+from mysql.connector import IntegrityError
+
+from . import limiter
+from .database import execute, fetch_one
+
+bp = Blueprint("auth", __name__)
+OPERATORS = ("Admin", "Healthcare Worker")
+ALL_ROLES = (*OPERATORS, "Analyst")
+DUMMY_HASH = bcrypt.hashpw(b"placeholder for unknown accounts", bcrypt.gensalt())
+
+
+def roles_required(*roles):
+    def decorate(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            user_id = session.get("user_id")
+            if user_id and "user" not in g:
+                g.user = fetch_one("SELECT User_ID, Name, Role FROM Users WHERE User_ID = %s", (user_id,))
+            user = g.get("user")
+            if user is None:
+                session.clear()
+                if request.path.startswith("/api/"):
+                    abort(401)
+                return redirect(url_for("auth.login"))
+            if user["Role"] not in roles:
+                abort(403)
+            session["username"] = user["Name"]
+            session["role"] = user["Role"]
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    return decorate
+
+
+@bp.get("/")
+@roles_required(*ALL_ROLES)
+def index():
+    return render_template("index.html", username=g.user["Name"], role=g.user["Role"])
+
+
+@bp.route("/login", methods=["GET", "POST"])
+@limiter.limit("10 per minute", methods=["POST"])
+def login():
+    if request.method == "GET":
+        return render_template("login.html")
+
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "").encode("utf-8")
+    user = None
+    if 0 < len(email) <= 100 and 0 < len(password) <= 72:
+        user = fetch_one("SELECT User_ID, Password FROM Users WHERE Email = %s", (email,))
+        try:
+            matches = bcrypt.checkpw(password, user["Password"].encode("utf-8") if user else DUMMY_HASH)
+        except ValueError:
+            matches = False
+        if user and matches:
+            session.clear()
+            session.permanent = True
+            session["user_id"] = user["User_ID"]
+            return redirect(url_for("auth.index"))
+    return render_template("login.html", login_error="Invalid email or password."), 401
+
+
+@bp.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("auth.login"))
+
+
+@bp.cli.command("create-user")
+@click.option("--email", prompt=True)
+@click.option("--name", prompt=True)
+@click.option("--role", type=click.Choice(ALL_ROLES), prompt=True)
+@click.password_option()
+def create_user(email, name, role, password):
+    """Create an account with a password entered at a private prompt."""
+    email, name = email.strip(), name.strip()
+    encoded = password.encode("utf-8")
+    if not 0 < len(name) <= 100 or not 3 <= len(email) <= 100 or "@" not in email:
+        raise click.ClickException("Enter a valid name and email address.")
+    if len(password) < 12 or len(encoded) > 72:
+        raise click.ClickException("Use at least 12 characters and at most 72 UTF-8 bytes.")
+    try:
+        execute(
+            "INSERT INTO Users (Name, Email, Role, Password) VALUES (%s, %s, %s, %s)",
+            (name, email, role, bcrypt.hashpw(encoded, bcrypt.gensalt()).decode("utf-8")),
+        )
+    except IntegrityError as error:
+        current_app.logger.info("Account rejected by database (%s)", error.errno)
+        raise click.ClickException(
+            "The account could not be created. Check whether the email is already used."
+        ) from None
+    click.echo("Account created.")

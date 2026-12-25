@@ -1,0 +1,31 @@
+﻿{% extends 'base.html' %}
+{% block title %}Resources · EpiShield{% endblock %}
+{% block content %}
+<div class="page-title"><h1>Resources</h1>{% if session.role != 'Analyst' %}<a class="button" href="{{ url_for('inventory.add_resource') }}">Add resource</a>{% endif %}</div>
+{% if resources %}
+<label class="search">Search resources<input type="search" data-filter="resources" placeholder="Type or location"></label>
+<div class="table-responsive"><table id="resources">
+<thead><tr><th>Type</th><th>Location</th><th>Total</th><th>Allocated</th><th>Available</th>{% if session.role != 'Analyst' %}<th>Actions</th>{% endif %}</tr></thead>
+<tbody>{% for r in resources %}
+<tr><td>{{ r.Type }}</td><td>{{ r.Location }}</td><td>{{ r.Quantity }}</td><td>{{ r.Allocated }}</td><td>{{ r.Available }}</td>
+{% if session.role != 'Analyst' %}
+<td><div class="row-actions">
+<form method="post" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="resource_id" value="{{ r.Resource_ID }}">
+<label>Total stock<input type="number" name="quantity" min="{{ [1, r.Allocated]|max }}" value="{{ r.Quantity }}" required></label>
+<button name="update_quantity" type="submit">Save total</button>
+</form>
+{% if session.role == 'Admin' %}
+<form method="post" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="resource_id" value="{{ r.Resource_ID }}">
+<label>Reserved stock<input type="number" name="allocated" min="0" value="{{ r.Reserved }}" required></label>
+<button name="update_allocated" type="submit">Save reserve</button>
+</form>
+{% endif %}
+<form method="post" data-confirm="Delete this resource and its allocations?">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="resource_id" value="{{ r.Resource_ID }}">
+<button name="delete_resource" class="danger-button" type="submit">Delete</button>
+</form></div></td>{% endif %}</tr>{% endfor %}</tbody>
+</table></div><p id="resources-empty" class="empty" hidden>No matching resources.</p>
+{% else %}<p class="empty">No resources have been added.</p>{% endif %}
+{% endblock %}

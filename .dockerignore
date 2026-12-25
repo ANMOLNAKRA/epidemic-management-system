@@ -1,0 +1,9 @@
+**
+!requirements.txt
+!epidemic_management/
+!epidemic_management/**
+epidemic_management/**/__pycache__/
+epidemic_management/**/*.pyc
+epidemic_management/.vscode/
+epidemic_management/Epidemic_management_sql.sql
+epidemic_management/# generate_flowchart.py

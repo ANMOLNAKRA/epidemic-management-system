@@ -1,0 +1,16 @@
+.venv/
+.local-mysql/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+*.dump
+*.sql.gz
+*.sql.bak
+*.log
+*.tmp
+backups/
