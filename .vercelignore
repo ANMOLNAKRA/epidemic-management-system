@@ -4,6 +4,9 @@ certificates/
 backups/
 .local-mysql/
 .venv/
+.vercel/
+**/__pycache__/
 tests/
 .pytest_cache/
 .ruff_cache/
+pyproject.toml
