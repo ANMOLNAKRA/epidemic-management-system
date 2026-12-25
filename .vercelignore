@@ -1,11 +1,9 @@
 .env
 .env.*
+certificates/
+backups/
 .local-mysql/
 .venv/
+tests/
 .pytest_cache/
 .ruff_cache/
-.vercel/
-**/__pycache__/
-backups/
-tests/
-pyproject.toml
