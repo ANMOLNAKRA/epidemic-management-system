@@ -1,7 +1,7 @@
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 from .auth import ALL_ROLES, OPERATORS, roles_required
-from .database import cursor, execute, fetch_all
+from .database import cursor, execute, fetch_all, fetch_one
 from .validation import integer, text_field
 
 bp = Blueprint("inventory", __name__)
@@ -41,6 +41,74 @@ def lock_resource(query, resource_id):
     if resource is None:
         abort(404)
     return resource
+
+
+def allocate_stock(resource_id, outbreak_id, amount):
+    with cursor(transaction=True) as query:
+        query.execute("SELECT Outbreak_ID FROM Outbreaks WHERE Outbreak_ID = %s FOR UPDATE", (outbreak_id,))
+        if not query.fetchone():
+            abort(404)
+        resource = lock_resource(query, resource_id)
+        if amount > resource["Quantity"] - resource["Allocated"]:
+            raise ValueError("There is insufficient stock for this allocation.")
+        query.execute(
+            "INSERT INTO Resource_Allocation (Resource_ID, Outbreak_ID, Quantity_Allocated) VALUES (%s, %s, %s)",
+            (resource_id, outbreak_id, amount),
+        )
+        allocation_id = query.lastrowid
+        query.execute(
+            "UPDATE Resources SET Allocated = Allocated + %s WHERE Resource_ID = %s", (amount, resource_id)
+        )
+    return allocation_id
+
+
+@bp.get("/api/v1/resources")
+@roles_required(*ALL_ROLES)
+def api_resources():
+    return jsonify(
+        data=fetch_all(
+            "SELECT Resource_ID AS id, Type AS type, Location AS location, "
+            "Quantity - Allocated AS available FROM Resources ORDER BY Resource_ID"
+        )
+    )
+
+
+@bp.get("/api/v1/allocations/<int:allocation_id>")
+@roles_required(*ALL_ROLES)
+def api_allocation(allocation_id):
+    allocation = fetch_one(
+        "SELECT Allocation_ID AS id, Resource_ID AS resource_id, Outbreak_ID AS outbreak_id, "
+        "Quantity_Allocated AS quantity FROM Resource_Allocation WHERE Allocation_ID = %s",
+        (allocation_id,),
+    )
+    if allocation is None:
+        abort(404)
+    return jsonify(data=allocation)
+
+
+@bp.post("/api/v1/allocations")
+@roles_required(*OPERATORS)
+def api_create_allocation():
+    payload = request.get_json()
+    if not isinstance(payload, dict):
+        return jsonify(error="Unprocessable Content", status=422, message="Provide a JSON object."), 422
+    try:
+        values = {}
+        for field in ("resource_id", "outbreak_id", "quantity"):
+            if type(payload.get(field)) is not int:
+                raise ValueError(f"{field} must be an integer.")
+            values[field] = integer(payload, field, field)
+    except ValueError as error:
+        return jsonify(error="Unprocessable Content", status=422, message=str(error)), 422
+    try:
+        allocation_id = allocate_stock(values["resource_id"], values["outbreak_id"], values["quantity"])
+    except ValueError as error:
+        return jsonify(error="Conflict", status=409, message=str(error)), 409
+    return (
+        jsonify(data={"id": allocation_id, **values}),
+        201,
+        {"Location": url_for("inventory.api_allocation", allocation_id=allocation_id)},
+    )
 
 
 @bp.get("/resources")
@@ -111,24 +179,7 @@ def resource_allocation():
             resource_id = integer(request.form, "resource_id", "Resource")
             outbreak_id = integer(request.form, "outbreak_id", "Outbreak")
             amount = integer(request.form, "quantity_allocated", "Quantity to allocate")
-            with cursor(transaction=True) as query:
-                query.execute(
-                    "SELECT Outbreak_ID FROM Outbreaks WHERE Outbreak_ID = %s FOR UPDATE", (outbreak_id,)
-                )
-                if not query.fetchone():
-                    abort(404)
-                resource = lock_resource(query, resource_id)
-                if amount > resource["Quantity"] - resource["Allocated"]:
-                    raise ValueError("There is insufficient stock for this allocation.")
-                query.execute(
-                    "INSERT INTO Resource_Allocation (Resource_ID, Outbreak_ID, Quantity_Allocated) "
-                    "VALUES (%s, %s, %s)",
-                    (resource_id, outbreak_id, amount),
-                )
-                query.execute(
-                    "UPDATE Resources SET Allocated = Allocated + %s WHERE Resource_ID = %s",
-                    (amount, resource_id),
-                )
+            allocate_stock(resource_id, outbreak_id, amount)
         except ValueError as error:
             flash(str(error), "danger")
         else:

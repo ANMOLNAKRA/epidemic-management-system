@@ -285,3 +285,39 @@ def test_production_requires_verified_database_configuration():
                 "DB_SSL_CA": None,
             }
         )
+
+
+def test_allocation_api(app):
+    operator = app.test_client()
+    login(operator, "worker")
+    headers = {"X-CSRFToken": operator.get("/api/v1/session").json["data"]["csrf_token"]}
+
+    with app.app_context():
+        execute(
+            "INSERT INTO Resources (Type, Location, Quantity, Allocated) VALUES ('API kits', 'Demo', 3, 0)"
+        )
+        execute(
+            "INSERT INTO Outbreaks (Disease_ID, Location, Start_Date) VALUES (1, 'API demo', '2025-01-15')"
+        )
+
+    outbreak = next(
+        row for row in operator.get("/api/v1/outbreaks").json["data"] if row["location"] == "API demo"
+    )
+    resource = next(
+        row for row in operator.get("/api/v1/resources").json["data"] if row["type"] == "API kits"
+    )
+    assert outbreak["start_date"] == "2025-01-15"
+    payload = {"resource_id": resource["id"], "outbreak_id": outbreak["id"], "quantity": 2}
+    url = "/api/v1/allocations"
+    analyst = app.test_client()
+    analyst_token = login(analyst, "analyst")
+    assert analyst.post(url, json=payload, headers={"X-CSRFToken": analyst_token}).status_code == 403
+    assert operator.post(url, json=payload).status_code == 400
+    assert operator.post(url, json={**payload, "quantity": True}, headers=headers).status_code == 422
+    assert (
+        operator.post(url, json={**payload, "outbreak_id": 2_147_483_647}, headers=headers).status_code == 404
+    )
+    result = operator.post(url, json=payload, headers=headers)
+    assert result.status_code == 201
+    assert operator.get(result.headers["Location"]).json == result.json
+    assert operator.post(url, json=payload, headers=headers).status_code == 409

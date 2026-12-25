@@ -84,16 +84,22 @@ The user command prompts for email, name, role and password. Sign in with the em
 
 ## API
 
-The API is read-only and uses the signed session established by the login form. Requests without a session receive `401`. Users without the required role receive `403`. `GET` requests have no request body. Sign in as Admin or Analyst and make same-origin requests from the browser session.
+The API uses the signed session established by the login form. Requests without a session receive `401` once request validation passes. Users without the required role receive `403`. `GET` requests have no request body. Admins, Healthcare Workers and Analysts can read outbreak, inventory and allocation records. Admins and Healthcare Workers can create allocations. Admins and Analysts can access the summary endpoints.
 
 | Endpoint | Example `200` JSON |
 | --- | --- |
+| `GET /api/v1/session` | `{"data":{"role":"Admin","csrf_token":"…"}}` |
+| `GET /api/v1/outbreaks` | `{"data":[{"id":1,"disease":"Demo respiratory illness","location":"Fictional District","start_date":"2025-01-15","end_date":null,"cases":12}]}` |
+| `GET /api/v1/resources` | `{"data":[{"id":1,"type":"Protective equipment kits","location":"Demo Warehouse","available":85}]}` |
+| `GET /api/v1/allocations/1` | `{"data":{"id":1,"resource_id":1,"outbreak_id":1,"quantity":15}}` |
 | `GET /api/v1/outbreaks/summary` | `{"data":[{"disease":"Demo respiratory illness","outbreaks":1,"cases":12}]}` |
 | `GET /api/v1/resources/summary` | `{"data":{"total":100,"allocated":15,"available":85}}` |
 | `GET /healthz` | `{"status":"ok"}` |
 | `GET /readyz` | `{"status":"ready"}` |
 
 `/readyz` returns `503` when MySQL is unavailable. Protected API errors use the form `{"error":"Forbidden","status":403}`.
+
+To create an allocation, send `POST /api/v1/allocations` with `Content-Type: application/json` and `X-CSRFToken` from `GET /api/v1/session`. Use the same signed-in browser session for both requests. For example, `{"resource_id":1,"outbreak_id":1,"quantity":2}` returns `201 Created` and a `Location` header pointing to the new record. Insufficient stock returns `409`. Missing records return `404`, and invalid fields return `422`. The API and the dashboard use the same stock transaction.
 
 ## Docker and tests
 
@@ -119,6 +125,28 @@ Integration tests require a disposable local MySQL server. Set `TEST_MYSQL_HOST=
 GitHub Actions starts its own MySQL service, runs Ruff and Pytest, and builds the image. Enable required checks on the deployment branch before relying on automatic deploys.
 
 ## Cloud deployment
+
+### Vercel Hobby and TiDB Cloud Starter
+
+Use a free, **MySQL-compatible** TiDB Cloud Starter instance with an empty `epishield_demo` database. Set up the cloud demo with synthetic records only. Initialize and seed from a trusted terminal before publishing. Vercel runs `wsgi.py` as a Python function and loads the same Flask app used on Windows. [Vercel Flask guide](https://vercel.com/docs/frameworks/backend/flask), [TiDB public TLS endpoint](https://docs.pingcap.com/tidbcloud/connect-via-standard-connection-serverless/)
+
+Use the Flask `init-db`, `seed-demo`, and `auth create-user` commands above with `DB_SSL_CA=certifi` and the TLS hostname and port from TiDB. Configure the bootstrap account privately and use an application account with only data access for Vercel. Verify that the hosted TiDB instance enforces foreign keys, check constraints and allocation transactions before using it for a public demonstration.
+
+Configure the Vercel project to deploy the `upgrade/portfolio` branch, with these Production environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `APP_ENV` | `production` |
+| `SECRET_KEY` | A private random value of at least 32 characters |
+| `DB_HOST`, `DB_PORT` | The TLS endpoint and port from the TiDB **Connect** dialog |
+| `DB_NAME` | `epishield_demo` |
+| `DB_USER`, `DB_PASSWORD` | The full TiDB application username and its private password |
+| `DB_SSL_CA` | `certifi` |
+| `TRUST_PROXY` | `1` |
+
+Verify the dashboard, `/healthz`, `/readyz`, an authenticated API request and an authorized test allocation after deployment. Flask's in-memory login rate limit is per function instance on Vercel. Use a shared backend if you need a single limit across instances. [Vercel environment variables](https://vercel.com/docs/environment-variables), [Vercel forwarding headers](https://vercel.com/docs/headers/request-headers)
+
+### Render and native MySQL alternatives
 
 | Option | Cost and limits | Persistence and setup |
 | --- | --- | --- |

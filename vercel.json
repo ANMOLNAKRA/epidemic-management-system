@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "wsgi.py": {
+      "maxDuration": 30,
+      "includeFiles": "epidemic_management/{static,templates}/**",
+      "excludeFiles": "{.local-mysql/**,.venv/**,tests/**}"
+    }
+  }
+}

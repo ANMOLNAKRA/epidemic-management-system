@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 
+import certifi
 import click
 import mysql.connector
 from flask import current_app, g
@@ -10,6 +11,8 @@ def get_db():
     if "db" not in g:
         config = current_app.config
         ca = config["DB_SSL_CA"]
+        if ca == "certifi":
+            ca = certifi.where()
         options = {"ssl_ca": ca, "ssl_verify_cert": True, "ssl_verify_identity": True} if ca else {}
         g.db = mysql.connector.connect(
             host=config["DB_HOST"],

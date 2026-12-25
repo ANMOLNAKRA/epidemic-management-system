@@ -2,7 +2,19 @@ from functools import wraps
 
 import bcrypt
 import click
-from flask import Blueprint, abort, current_app, g, redirect, render_template, request, session, url_for
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_wtf.csrf import generate_csrf
 from mysql.connector import IntegrityError
 
 from . import limiter
@@ -71,6 +83,12 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("auth.login"))
+
+
+@bp.get("/api/v1/session")
+@roles_required(*ALL_ROLES)
+def api_session():
+    return jsonify(data={"role": g.user["Role"], "csrf_token": generate_csrf()})
 
 
 @bp.cli.command("create-user")

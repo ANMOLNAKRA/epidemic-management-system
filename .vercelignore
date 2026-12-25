@@ -1,0 +1,10 @@
+.env
+.env.*
+.local-mysql/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.vercel/
+**/__pycache__/
+backups/
+tests/

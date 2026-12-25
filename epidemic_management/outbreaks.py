@@ -1,4 +1,4 @@
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 from .auth import ALL_ROLES, OPERATORS, roles_required
 from .database import cursor, execute, fetch_all, fetch_one
@@ -6,6 +6,21 @@ from .inventory import lock_resource
 from .validation import date_field, integer, percentage, text_field
 
 bp = Blueprint("outbreaks", __name__)
+
+
+@bp.get("/api/v1/outbreaks")
+@roles_required(*ALL_ROLES)
+def api_outbreaks():
+    outbreaks = fetch_all(
+        "SELECT o.Outbreak_ID AS id, d.Disease_Name AS disease, o.Location AS location, "
+        "o.Start_Date AS start_date, o.End_Date AS end_date, o.Number_of_Cases AS cases "
+        "FROM Outbreaks o JOIN Diseases d ON d.Disease_ID = o.Disease_ID ORDER BY o.Outbreak_ID"
+    )
+    for outbreak in outbreaks:
+        outbreak["start_date"] = outbreak["start_date"].isoformat()
+        if outbreak["end_date"] is not None:
+            outbreak["end_date"] = outbreak["end_date"].isoformat()
+    return jsonify(data=outbreaks)
 
 
 @bp.route("/add-outbreak", methods=["GET", "POST"])
